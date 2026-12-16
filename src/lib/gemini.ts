@@ -78,9 +78,32 @@ const SCHEMA = {
 };
 
 function thinkingConfig(model: string) {
-  // Gemini 2.5 uses a token budget (32768 = the maximum for 2.5 Pro); Gemini 3+ uses levels.
+  // Gemini 2.5 uses a token budget (32768 = the maximum for 2.5 Pro).
+  // Gemini 3 and 4 (Neon, Hydrogen) use thinking levels — we always ask for HIGH.
   if (model.startsWith('gemini-2.5')) return { thinkingBudget: model.includes('pro') ? 32768 : 24576 };
   return { thinkingLevel: 'high' };
+}
+
+/** Pulls the JSON object out of a reply, even if the model wrapped it in ``` fences. */
+function parseJson(text: string): CoachResult {
+  const t = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+  try {
+    return JSON.parse(t);
+  } catch {
+    const a = t.indexOf('{');
+    const b = t.lastIndexOf('}');
+    if (a >= 0 && b > a) return JSON.parse(t.slice(a, b + 1));
+    throw new Error("Gemini's reply wasn't in the expected format. Try again.");
+  }
+}
+
+function friendlyError(model: string, status: number, msg: string) {
+  const m = msg.toLowerCase();
+  if (model.includes('neon') && (status === 403 || status === 429 || m.includes('billing') || m.includes('free tier') || m.includes('quota'))) {
+    return `${msg}\n\nGemini 4 Neon needs a key with billing turned on. In Settings, switch to Gemini 4 Hydrogen (works with a free key) or turn on billing in Google AI Studio.`;
+  }
+  if (status === 404) return `${msg}\n\nThis model name isn't available to your key. Pick another model in Settings.`;
+  return msg;
 }
 
 export function describeMetrics(m: Metrics) {
@@ -140,26 +163,44 @@ export async function getCoaching(opts: {
   if (extraFrames.length) parts.push({ text: `Extra frames (${extraFrames.length}), load through follow-through:` });
   for (const f of extraFrames) parts.push({ inlineData: { mimeType: 'image/jpeg', data: b64(f) } });
 
-  const body = {
-    systemInstruction: { parts: [{ text: systemPrompt(settings) }] },
+  const makeBody = (withSchema: boolean) => ({
+    systemInstruction: {
+      parts: [
+        {
+          text:
+            systemPrompt(settings) +
+            (withSchema
+              ? ''
+              : `\n\nReply with ONLY a JSON object (no markdown) with these keys: swingScore (integer), takeaway, fix {title, explanation}, drill {name, setup, reps, cue}, checkpoints [{name, grade, note}] (exactly 4), dataNotes, parentNotes.`),
+        },
+      ],
+    },
     contents: [{ role: 'user', parts }],
     generationConfig: {
       responseMimeType: 'application/json',
-      responseSchema: SCHEMA,
+      ...(withSchema ? { responseSchema: SCHEMA } : {}),
       thinkingConfig: thinkingConfig(settings.model),
     },
-  };
-
-  const res = await fetch(`${API}/${encodeURIComponent(settings.model)}:generateContent`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': settings.apiKey },
-    body: JSON.stringify(body),
-    signal: opts.signal,
   });
-  const data = await res.json().catch(() => ({}));
+
+  const call = (withSchema: boolean) =>
+    fetch(`${API}/${encodeURIComponent(settings.model)}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': settings.apiKey },
+      body: JSON.stringify(makeBody(withSchema)),
+      signal: opts.signal,
+    });
+
+  let res = await call(true);
+  let data = await res.json().catch(() => ({}));
+  // If a newer model rejects the strict answer format, ask again with the format described in words.
+  if (res.status === 400 && /schema|response_?schema|mime/i.test(data?.error?.message ?? '')) {
+    res = await call(false);
+    data = await res.json().catch(() => ({}));
+  }
   if (!res.ok) {
     const msg = data?.error?.message || `Gemini error ${res.status}`;
-    throw new Error(msg);
+    throw new Error(friendlyError(settings.model, res.status, msg));
   }
   const partsOut: { text?: string; thought?: boolean }[] = data?.candidates?.[0]?.content?.parts ?? [];
   const text = partsOut
@@ -170,7 +211,7 @@ export async function getCoaching(opts: {
     const reason = data?.candidates?.[0]?.finishReason || data?.promptFeedback?.blockReason || 'empty reply';
     throw new Error(`Gemini didn't return a breakdown (${reason}). Try again.`);
   }
-  const parsed = JSON.parse(text) as CoachResult;
+  const parsed = parseJson(text);
   parsed.swingScore = Math.max(1, Math.min(100, Math.round(Number(parsed.swingScore) || 0)));
   return parsed;
 }

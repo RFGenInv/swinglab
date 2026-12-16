@@ -10,14 +10,15 @@ export const BATS = [
 export const DRILLS = ['Tanner Tee', '45° Side Toss', 'Front Toss', 'Pitching Machine / D-BAT', 'Live Game'];
 
 export const MODELS = [
-  { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (max thinking)' },
-  { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro preview (high thinking)' },
-  { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash (faster, high thinking)' },
+  { id: 'gemini-4-neon', label: 'Gemini 4 Neon · High thinking (most accurate, paid key)' },
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen · High thinking (faster, free key OK)' },
+  { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro · max thinking (older)' },
 ];
 
 export interface AppSettings {
   apiKey: string;
   model: string;
+  modelVersion?: number;
   bats: Bats;
   age: number;
   heightIn: number;
@@ -26,7 +27,8 @@ export interface AppSettings {
 
 const DEFAULTS: AppSettings = {
   apiKey: '',
-  model: 'gemini-2.5-pro',
+  model: 'gemini-4-neon',
+  modelVersion: 2,
   bats: 'R',
   age: 8,
   heightIn: 55,
@@ -43,7 +45,21 @@ function read<T>(key: string, fallback: T): T {
 }
 
 export function loadSettings(): AppSettings {
-  return read('swinglab.settings', DEFAULTS);
+  const s = read('swinglab.settings', DEFAULTS);
+  let storedVersion = 2;
+  try {
+    const raw = localStorage.getItem('swinglab.settings');
+    if (raw) storedVersion = JSON.parse(raw).modelVersion ?? 1;
+  } catch {
+    /* ignore */
+  }
+  // One-time upgrade: phones that saved the old default (Gemini 2.5 Pro) move to Gemini 4 Neon.
+  if (storedVersion < 2) {
+    if (s.model === 'gemini-2.5-pro' || s.model.startsWith('gemini-3')) s.model = 'gemini-4-neon';
+    s.modelVersion = 2;
+    saveSettings(s);
+  }
+  return s;
 }
 
 export function saveSettings(s: AppSettings) {

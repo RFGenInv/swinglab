@@ -359,7 +359,7 @@ export default function SwingView(p: Props) {
               {status === 'saved' ? 'Saved ✓' : 'Save without AI coach'}
             </BigButton>
           )}
-          {err && <div className="rounded-xl border-2 border-bad bg-white p-3 text-sm font-bold text-bad">{err}</div>}
+          {err && <div className="whitespace-pre-line rounded-xl border-2 border-bad bg-white p-3 text-sm font-bold text-bad">{err}</div>}
         </div>
       )}
 
