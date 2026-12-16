@@ -1,0 +1,49 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #0b0f1a;
+  --color-navy: #0f1a38;
+  --color-paper: #f4f4f0;
+  --color-hit: #ff6a00;
+  --color-go: #00a651;
+  --color-warn: #f2b200;
+  --color-bad: #e0001b;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior-y: none;
+}
+
+input,
+select,
+button,
+textarea {
+  font: inherit;
+  font-size: 16px; /* stops iPhone from zooming in on inputs */
+}
+
+.pt-safe {
+  padding-top: max(env(safe-area-inset-top), 8px);
+}
+.pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom), 8px);
+}
+
+.tap {
+  touch-action: manipulation;
+}
+.tap:active {
+  transform: scale(0.97);
+}
